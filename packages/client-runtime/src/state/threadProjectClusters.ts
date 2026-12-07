@@ -47,8 +47,8 @@ export function clusterThreadsByProject<T>(
 
 /**
  * Where a drop into a clustered list lands. A thread dropped outside its own group
- * joins the group's nearest edge, except that under `activity` a thread already in
- * this list (`previousOrder`) carries its whole group to the nearest group boundary.
+ * joins the group's nearest edge. With `moveGroup` under `activity`, the thread's
+ * whole group (as in `previousOrder`) moves instead, to the nearest group boundary.
  */
 export function resolveClusteredDropOrder(input: {
   readonly order: readonly string[];
@@ -56,8 +56,10 @@ export function resolveClusteredDropOrder(input: {
   readonly movedKey: string;
   readonly projectKeyOf: (threadKey: string) => string;
   readonly clusterOrder: ProjectClusterOrder;
+  readonly moveGroup?: boolean | undefined;
 }): string[] {
   const { order, previousOrder, movedKey, projectKeyOf, clusterOrder } = input;
+  const moveGroup = input.moveGroup === true && clusterOrder.kind === "activity";
   const slot = order.indexOf(movedKey);
   if (slot === -1) return [...order];
   const project = projectKeyOf(movedKey);
@@ -66,11 +68,9 @@ export function resolveClusteredDropOrder(input: {
   const first = others.findIndex(isOwn);
   const last = others.findLastIndex(isOwn);
   const clustering: ProjectClustering<string> = { projectKeyOf, order: clusterOrder };
-  if (first !== -1 && slot >= first && slot <= last + 1) {
-    return clusterThreadsByProject(order, clustering);
-  }
   const fromThisList = previousOrder.includes(movedKey);
-  if (first !== -1 && (clusterOrder.kind === "ranked" || !fromThisList)) {
+  if (first !== -1 && !moveGroup) {
+    if (slot >= first && slot <= last + 1) return clusterThreadsByProject(order, clustering);
     const edge = slot < first ? first : last + 1;
     return clusterThreadsByProject(
       [...others.slice(0, edge), movedKey, ...others.slice(edge)],
@@ -80,7 +80,7 @@ export function resolveClusteredDropOrder(input: {
   if (clusterOrder.kind === "ranked") {
     return clusterThreadsByProject(order, clustering);
   }
-  const block = fromThisList ? previousOrder.filter(isOwn) : [movedKey];
+  const block = fromThisList && moveGroup ? previousOrder.filter(isOwn) : [movedKey];
   const rest = others.filter((key) => !isOwn(key));
   let gap = others.slice(0, slot).filter((key) => !isOwn(key)).length;
   const splitsGroup = () =>

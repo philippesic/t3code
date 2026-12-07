@@ -52,6 +52,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  GripHorizontalIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -612,9 +613,38 @@ export function SortableThreadRow(
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 // Drawn inside the row: content-visibility clips anything outside it, and a margin would
-// shift the rows dnd-kit measures.
-const PROJECT_GROUP_DIVIDER_CLASS_NAME =
-  "relative before:pointer-events-none before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-border before:content-['']";
+// shift the rows dnd-kit measures. The handle's pointer events reach the row's drag
+// listeners, and the sidebar tells a group drag apart by the handle's data attribute.
+function ProjectGroupEdge(props: { divider: boolean; handle: string | null }) {
+  const gt = useGT();
+  if (!props.divider && props.handle === null) return null;
+  return (
+    <div
+      aria-hidden
+      data-project-group-handle={props.handle === null ? undefined : ""}
+      className={cn(
+        "absolute inset-x-0 top-0 z-10 h-2",
+        props.handle === null
+          ? "pointer-events-none"
+          : "group/edge cursor-grab active:cursor-grabbing",
+      )}
+    >
+      <div
+        className={cn(
+          "absolute inset-x-2.5 top-0 h-px",
+          props.divider ? "bg-border" : "bg-transparent",
+          props.handle !== null && "group-hover/edge:h-0.5 group-hover/edge:bg-primary/60",
+        )}
+      />
+      {props.handle === null ? null : (
+        <span className="pointer-events-none absolute end-2.5 top-0.5 hidden items-center gap-1 rounded-sm bg-primary px-1.5 text-2xs font-medium leading-4 text-primary-foreground group-hover/edge:inline-flex">
+          <GripHorizontalIcon aria-hidden className="size-3" />
+          {gt`Move ${props.handle}`}
+        </span>
+      )}
+    </div>
+  );
+}
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (
     <>
@@ -673,6 +703,8 @@ type SidebarThreadRowProps = {
   layout: SidebarRowLayout;
   /** First row of a project's group in a list grouped by project, after another project's rows. */
   projectGroupStart?: boolean | undefined;
+  /** Project name when this row's top edge is the handle that drags its whole group. */
+  projectGroupHandle?: string | null | undefined;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -1752,10 +1784,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
-          props.projectGroupStart && PROJECT_GROUP_DIVIDER_CLASS_NAME,
+          (props.projectGroupStart || props.projectGroupHandle != null) && "relative",
           sortable?.isDragging && "relative z-20",
         )}
       >
+        <ProjectGroupEdge
+          divider={props.projectGroupStart === true}
+          handle={props.projectGroupHandle ?? null}
+        />
         <ThreadHoverCardTrigger
           card={detailsTooltip}
           disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -2000,11 +2036,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
-        props.projectGroupStart && PROJECT_GROUP_DIVIDER_CLASS_NAME,
+        (props.projectGroupStart || props.projectGroupHandle != null) && "relative",
         sortable?.isDragging && "relative z-20",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
+      <ProjectGroupEdge
+        divider={props.projectGroupStart === true}
+        handle={props.projectGroupHandle ?? null}
+      />
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}

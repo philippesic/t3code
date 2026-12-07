@@ -63,6 +63,7 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import {
+  useThreadListProjectClustering,
   useThreadListProjectFolders,
   useThreadListV2,
   useThreadListV2SnoozePresets,
@@ -450,6 +451,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
+    projectClustering: projectClusteringMode,
     collapsedProjectFolderKeys,
     toggleSettledShelf,
     toggleSnoozedShelf,
@@ -489,6 +491,11 @@ export function HomeScreen(props: HomeScreenProps) {
     useThreadListV2SnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const projectClustering = useThreadListProjectClustering(
+    projectClusteringMode,
+    projectScopes,
+    props.threads,
+  );
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -517,6 +524,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     projectFolders,
+    projectClustering,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,

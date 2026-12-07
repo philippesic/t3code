@@ -55,6 +55,7 @@ import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { useWorkspaceState } from "../../state/workspace";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import {
+  useThreadListProjectClustering,
   useThreadListProjectFolders,
   useThreadListV2,
   useThreadListV2SnoozePresets,
@@ -320,6 +321,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
+    projectClustering: projectClusteringMode,
     collapsedProjectFolderKeys,
     toggleSettledShelf,
     toggleSnoozedShelf,
@@ -359,6 +361,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     useThreadListV2SnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const projectClustering = useThreadListProjectClustering(
+    projectClusteringMode,
+    projectScopes,
+    threads,
+  );
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -387,6 +394,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     projectFolders,
+    projectClustering,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,

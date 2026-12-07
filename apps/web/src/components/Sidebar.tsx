@@ -223,6 +223,7 @@ import {
   reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
+  resolveActiveProjectGroupLeaders,
   resolveProjectGroupStartKeys,
   resolveSidebarDropTarget,
   type SidebarActiveClusters,
@@ -1185,6 +1186,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly activationY: number | null;
     readonly targetSection: SidebarSection | null;
     readonly contextDrag: boolean;
+    /** Picked up by a project group's handle: the whole group moves within Active. */
+    readonly groupDrag: boolean;
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
@@ -2198,11 +2201,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     } else {
       dragLabelOffsetRef.current = 0;
     }
+    const activator = event.activatorEvent.target;
     setDragState({
       activeKey,
       activeSection,
       targetSection: activeSection,
       contextDrag: false,
+      groupDrag:
+        activeSection === "active" &&
+        activator instanceof Element &&
+        activator.closest("[data-project-group-handle]") !== null,
       occurredAt: new Date().toISOString(),
       activationY:
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
@@ -2332,16 +2340,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           const thread = threadByKey.get(threadKey);
           return thread === undefined ? threadKey : projectClustering.projectKeyOf(thread);
         });
+  const projectKeyOfThreadKey = (threadKey: string) => {
+    const thread = threadByKey.get(threadKey);
+    return thread === undefined || projectClustering === null
+      ? threadKey
+      : projectClustering.projectKeyOf(thread);
+  };
   const activeClusters: SidebarActiveClusters | null =
     projectClustering === null
       ? null
       : {
-          projectKeyOf: (threadKey) => {
-            const thread = threadByKey.get(threadKey);
-            return thread === undefined ? threadKey : projectClustering.projectKeyOf(thread);
-          },
+          projectKeyOf: projectKeyOfThreadKey,
           order: projectClustering.order,
+          moveGroup: dragState?.groupDrag === true,
         };
+  // Only Follow thread order lets groups move; ranked groups stay where their rank puts them.
+  const projectGroupHandleKeys =
+    projectClustering?.order.kind === "activity"
+      ? resolveActiveProjectGroupLeaders(sidebarListItems, projectKeyOfThreadKey)
+      : NO_PROJECT_GROUP_STARTS;
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
       ? resolveSidebarDropTarget(
@@ -2407,6 +2424,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activeClusters,
         );
         if (target === null) return false;
+        if (dragState?.groupDrag === true && target.section !== "active") return false;
         return (
           planSidebarThreadDrop({
             activeKey: draggedThreadKey,
@@ -2442,6 +2460,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : resolveSidebarDropTarget(sidebarListItems, activeKey, String(overId), activeClusters);
     const activeThread = threadByKey.get(activeKey);
     if (activeSection === undefined || target === null || activeThread === undefined) return;
+    if (dragState?.groupDrag === true && target.section !== "active") return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const plan = planSidebarThreadDrop({
       activeKey,
@@ -3873,6 +3892,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           variant={rowVariant}
                           layout={rowLayout}
                           projectGroupStart={projectGroupStartKeys.has(threadKey)}
+                          projectGroupHandle={
+                            projectGroupHandleKeys.has(threadKey)
+                              ? (projectDisplayNameByKey.get(
+                                  `${thread.environmentId}:${thread.projectId}`,
+                                ) ?? gt`project`)
+                              : null
+                          }
                           navigationParent={
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"

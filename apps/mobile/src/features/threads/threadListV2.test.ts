@@ -331,6 +331,51 @@ describe("getThreadListV2OrderedSection", () => {
 });
 
 describe("buildThreadListV2Items", () => {
+  it("keeps each project's active and settled threads together", () => {
+    const thread = (id: string, project: string, extra: Partial<EnvironmentThreadShell> = {}) =>
+      makeThread({
+        id: ThreadId.make(id),
+        title: id,
+        projectId: ProjectId.make(project),
+        ...extra,
+      });
+    const layout = buildThreadListV2Items({
+      threads: [
+        thread("api-1", "api", { activeOrderKey: "c" }),
+        thread("web-1", "web", { activeOrderKey: "g" }),
+        thread("api-2", "api", { activeOrderKey: "k" }),
+        thread("web-old", "web", {
+          settledOverride: "settled",
+          settledAt: "2026-06-01T09:00:00.000Z",
+        }),
+        thread("api-old", "api", {
+          settledOverride: "settled",
+          settledAt: "2026-06-01T08:00:00.000Z",
+        }),
+        thread("web-older", "web", {
+          settledOverride: "settled",
+          settledAt: "2026-06-01T07:00:00.000Z",
+        }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      projectClustering: {
+        projectKeyOf: (shell) => shell.projectId,
+        order: { kind: "activity" },
+      },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual([
+      "api-1",
+      "api-2",
+      "web-1",
+      "web-old",
+      "web-older",
+      "api-old",
+    ]);
+  });
+
   it("hides snoozed threads and counts them — visibility parity with web", () => {
     const layout = buildThreadListV2Items({
       threads: [

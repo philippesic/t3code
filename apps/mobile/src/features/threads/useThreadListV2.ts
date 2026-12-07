@@ -1,6 +1,7 @@
 import {
   buildBoringProjectFolderScopes,
   resolveProjectFolderNewThreadProject,
+  sortHomeProjectScopes,
   toProjectFolderGroups,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
@@ -12,7 +13,8 @@ import {
   resolveOlderSettledScopes,
   type ThreadListV2ProjectFolders,
 } from "@t3tools/client-runtime/state/thread-list";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { ProjectClustering } from "@t3tools/client-runtime/state/thread-project-clusters";
+import type { EnvironmentId, SidebarProjectClustering } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -186,14 +188,17 @@ export function useThreadListV2(input: {
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
   readonly projectFolders?: ThreadListV2ProjectFolders | null;
+  readonly projectClustering?: ProjectClustering<EnvironmentThreadShell> | null;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
-  const { threads, workingShelfEnabled, projectFolders = null } = input;
-  const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
+  const { threads, workingShelfEnabled, projectFolders = null, projectClustering = null } = input;
+  // A clustered list shows Active in a different order than the one moves rewrite.
+  const activeReorderDisabled =
+    workingShelfEnabled || projectFolders !== null || projectClustering !== null;
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -322,6 +327,7 @@ export function useThreadListV2(input: {
         workingShelfEnabled,
         workingShelfExpanded: input.workingShelfExpanded,
         projectFolders,
+        projectClustering,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
@@ -357,6 +363,7 @@ export function useThreadListV2(input: {
       workingShelfEnabled,
       input.workingShelfExpanded,
       projectFolders,
+      projectClustering,
       inbox.returnedAt,
       inbox.isWorking,
       input.snoozedShelfExpanded,
@@ -440,6 +447,51 @@ export function useThreadListV2(input: {
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();
+const EMPTY_THREADS: ReadonlyArray<EnvironmentThreadShell> = [];
+
+/** Groups by the home list's project scopes, so one repository on several machines is one project. */
+export function useThreadListProjectClustering(
+  mode: SidebarProjectClustering,
+  projectScopes: ReadonlyArray<HomeProjectScope>,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+): ProjectClustering<EnvironmentThreadShell> | null {
+  // The project list orders by activity only when that is the order the groups follow.
+  const listThreads = mode === "project-order" ? threads : EMPTY_THREADS;
+  return useMemo(() => {
+    if (mode === "off") return null;
+    const scopeKeyByProject = new Map(
+      projectScopes.flatMap((scope) =>
+        scope.projectRefs.map(
+          (ref) => [scopedProjectKey(ref.environmentId, ref.projectId), scope.key] as const,
+        ),
+      ),
+    );
+    const ranked =
+      mode === "alphabetical"
+        ? [...projectScopes].sort(
+            (left, right) =>
+              left.title.localeCompare(right.title, undefined, { sensitivity: "base" }) ||
+              left.key.localeCompare(right.key),
+          )
+        : sortHomeProjectScopes({
+            scopes: projectScopes,
+            threads: listThreads,
+            pendingTasks: [],
+            projectSortOrder: "updated_at",
+          });
+    const rankByKey = new Map(ranked.map((scope, index) => [scope.key, index] as const));
+    return {
+      projectKeyOf: (thread) => {
+        const key = scopedProjectKey(thread.environmentId, thread.projectId);
+        return scopeKeyByProject.get(key) ?? key;
+      },
+      order:
+        mode === "activity"
+          ? { kind: "activity" }
+          : { kind: "ranked", rankOf: (projectKey) => rankByKey.get(projectKey) },
+    };
+  }, [mode, projectScopes, listThreads]);
+}
 
 export function useThreadListProjectFolders(input: {
   readonly enabled: boolean;

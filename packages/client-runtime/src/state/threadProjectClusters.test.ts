@@ -41,7 +41,16 @@ describe("resolveClusteredDropOrder", () => {
     previousOrder: string[],
     movedKey: string,
     clusterOrder: ProjectClusterOrder = activity,
-  ) => resolveClusteredDropOrder({ order, previousOrder, movedKey, projectKeyOf, clusterOrder });
+    moveGroup = false,
+  ) =>
+    resolveClusteredDropOrder({
+      order,
+      previousOrder,
+      movedKey,
+      projectKeyOf,
+      clusterOrder,
+      moveGroup,
+    });
 
   it("reorders a thread within its own project", () => {
     expect(drop(["a2", "a1", "b1"], ["a1", "a2", "b1"], "a2")).toEqual(["a2", "a1", "b1"]);
@@ -53,33 +62,42 @@ describe("resolveClusteredDropOrder", () => {
     ]);
   });
 
-  it("carries a project's whole group past another group", () => {
+  it("keeps a single dragged thread inside its own project's group", () => {
     expect(drop(["a1", "b1", "b2", "a2", "c1"], ["a1", "a2", "b1", "b2", "c1"], "a2")).toEqual([
-      "b1",
-      "b2",
-      "a1",
-      "a2",
-      "c1",
-    ]);
-    expect(drop(["c1", "a1", "a2", "b1", "b2"], ["a1", "a2", "b1", "b2", "c1"], "c1")).toEqual([
-      "c1",
       "a1",
       "a2",
       "b1",
       "b2",
+      "c1",
     ]);
+    expect(drop(["a2", "b1", "b2", "c1", "a1"], ["a1", "a2", "b1", "b2", "c1"], "a1")).toEqual([
+      "a2",
+      "a1",
+      "b1",
+      "b2",
+      "c1",
+    ]);
+  });
+
+  it("carries a whole group past another group when the group is dragged", () => {
+    expect(
+      drop(["a2", "b1", "b2", "a1", "c1"], ["a1", "a2", "b1", "b2", "c1"], "a1", activity, true),
+    ).toEqual(["b1", "b2", "a1", "a2", "c1"]);
+    expect(
+      drop(["c1", "a1", "a2", "b1", "b2"], ["a1", "a2", "b1", "b2", "c1"], "c1", activity, true),
+    ).toEqual(["c1", "a1", "a2", "b1", "b2"]);
   });
 
   it("does not split another project's group", () => {
     // Dragged down into the middle of b: lands after b.
-    expect(drop(["b1", "a1", "b2", "c1"], ["a1", "b1", "b2", "c1"], "a1")).toEqual([
+    expect(drop(["b1", "a1", "b2", "c1"], ["a1", "b1", "b2", "c1"], "a1", activity, true)).toEqual([
       "b1",
       "b2",
       "a1",
       "c1",
     ]);
     // Dragged up into the middle of b: lands before b.
-    expect(drop(["a1", "b1", "c1", "b2"], ["a1", "b1", "b2", "c1"], "c1")).toEqual([
+    expect(drop(["a1", "b1", "c1", "b2"], ["a1", "b1", "b2", "c1"], "c1", activity, true)).toEqual([
       "a1",
       "c1",
       "b1",

@@ -7421,6 +7421,7 @@
   "90ed733a01d81862": [["project"], "에 활성 스레드가 없습니다"],
   "88ebc386a522f422": "이 프로젝트들에 아직 스레드가 없습니다",
   "cbe7b2d6bc34a814": [["project"], "에 아직 스레드가 없습니다"],
+  "76226b46043cc18a": "project",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -17966,7 +17967,7 @@
   "c1ad7ceaf68ebad5": "프로젝트 순서",
   "6c9c018e17eb4bb3": "A to Z",
   "9a3c75ecce81c9d7": "Threads from different projects mix in each section.",
-  "39c36935c972ef0d": "Each project's threads sit together where its top thread is. Drag a thread past another project to move its whole group.",
+  "5e6e757008c73bed": "Each project's threads sit together where its top thread is. Drag the top edge of a project's group to move the whole group.",
   "971cfa740eafc89a": "Groups follow Project order, so every section lists projects in the same order.",
   "a732d75c8504f9e2": "Projects are listed by name, so groups never move.",
   "557a6e22489fb58d": "작업 중 섹션",
@@ -20295,6 +20296,7 @@
   ],
   "5b43574dce682f85": "오류가 발생했습니다",
   "f923e3ed6cf7fd31": "스레드 다시 알림",
+  "40f182c2b907cd37": ["Move ", ["_gt_1"]],
   "9440a93941cd8f94": "설정 중",
   "9d97a7f9e1151ede": "목표",
   "a64bf8a49e0b84ca": "작업 중",

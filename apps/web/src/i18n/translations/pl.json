@@ -8679,6 +8679,7 @@
   "90ed733a01d81862": ["Brak aktywnych wątków w ", ["project"]],
   "88ebc386a522f422": "Nie ma jeszcze wątków w tych projektach",
   "cbe7b2d6bc34a814": ["Nie ma jeszcze wątków w ", ["project"]],
+  "76226b46043cc18a": "project",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -20409,7 +20410,7 @@
   "c1ad7ceaf68ebad5": "Kolejność projektów",
   "6c9c018e17eb4bb3": "A to Z",
   "9a3c75ecce81c9d7": "Threads from different projects mix in each section.",
-  "39c36935c972ef0d": "Each project's threads sit together where its top thread is. Drag a thread past another project to move its whole group.",
+  "5e6e757008c73bed": "Each project's threads sit together where its top thread is. Drag the top edge of a project's group to move the whole group.",
   "971cfa740eafc89a": "Groups follow Project order, so every section lists projects in the same order.",
   "a732d75c8504f9e2": "Projects are listed by name, so groups never move.",
   "557a6e22489fb58d": "Sekcja robocza",
@@ -22925,6 +22926,7 @@
   ],
   "5b43574dce682f85": "Wystąpił błąd",
   "f923e3ed6cf7fd31": "Uśpij wątek",
+  "40f182c2b907cd37": ["Move ", ["_gt_1"]],
   "9440a93941cd8f94": "Konfigurowanie",
   "9d97a7f9e1151ede": "Cel",
   "a64bf8a49e0b84ca": "Pracuje",

@@ -257,6 +257,8 @@ type SidebarDropTarget = {
 export interface SidebarActiveClusters {
   readonly projectKeyOf: (threadKey: string) => string;
   readonly order: ProjectClusterOrder;
+  /** The drag started on a group's handle, so the thread's whole group moves. */
+  readonly moveGroup?: boolean | undefined;
 }
 
 /** Rows that start a project's group after another project's rows in the same unpinned section. */
@@ -278,6 +280,22 @@ export function resolveProjectGroupStartKeys(
     previous = { section: item.section, project };
   }
   return starts;
+}
+
+/** First row of each project's group in Active, when Active holds more than one project. */
+export function resolveActiveProjectGroupLeaders(
+  items: readonly SidebarListItem[],
+  projectKeyOf: (threadKey: string) => string,
+): ReadonlySet<string> {
+  const leaders = new Set<string>();
+  let previous: string | null = null;
+  for (const item of items) {
+    if (item.kind !== "thread" || item.section !== "active") continue;
+    const project = projectKeyOf(item.key);
+    if (project !== previous) leaders.add(item.key);
+    previous = project;
+  }
+  return leaders.size > 1 ? leaders : new Set();
 }
 
 export function resolveSidebarDropTarget(
@@ -322,6 +340,7 @@ export function resolveSidebarDropTarget(
       movedKey: activeKey,
       projectKeyOf: activeClusters.projectKeyOf,
       clusterOrder: activeClusters.order,
+      moveGroup: activeClusters.moveGroup,
     }),
   };
 }

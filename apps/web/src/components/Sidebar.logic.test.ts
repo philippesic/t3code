@@ -867,10 +867,11 @@ describe("keeping projects together", () => {
     moved: string;
     over: string;
     order: ProjectClusterOrder;
+    moveGroup?: boolean;
   }) => {
     const sortByKey = (keys: Record<string, string>) =>
       Object.keys(keys).toSorted((left, right) => (keys[left]! < keys[right]! ? -1 : 1));
-    const clusters = { projectKeyOf, order: input.order };
+    const clusters = { projectKeyOf, order: input.order, moveGroup: input.moveGroup };
     const shown = clusterThreadsByProject(sortByKey(input.keys), clusters);
     const keysById = new Map(Object.entries(input.keys));
     const settled = input.settled ?? [];
@@ -895,16 +896,27 @@ describe("keeping projects together", () => {
     return { plan, shown, after: clusterThreadsByProject(sortByKey(saved), clusters) };
   };
 
-  it("moves a whole project group when one of its threads is dragged past another project", () => {
+  it("moves a whole project group dragged by its handle past another project", () => {
     const result = dragAndSave({
       keys: { a1: "c", b1: "g", a2: "k", b2: "p", c1: "t" },
-      moved: "a2",
+      moved: "a1",
       over: "b2",
       order: activity,
+      moveGroup: true,
     });
     expect(result.shown).toEqual(["a1", "a2", "b1", "b2", "c1"]);
     expect(result.after).toEqual(["b1", "b2", "a1", "a2", "c1"]);
     expect(result.plan?.kind === "move-active" && result.plan.order).toEqual(result.after);
+  });
+
+  it("keeps a dragged thread in its own project's group", () => {
+    const result = dragAndSave({
+      keys: { a1: "c", b1: "g", a2: "k", b2: "p", c1: "t" },
+      moved: "a1",
+      over: "b2",
+      order: activity,
+    });
+    expect(result.after).toEqual(["a2", "a1", "b1", "b2", "c1"]);
   });
 
   it("reorders within a project with a single write", () => {
