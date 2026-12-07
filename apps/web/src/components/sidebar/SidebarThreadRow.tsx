@@ -623,7 +623,7 @@ function ProjectGroupEdge(props: { divider: boolean; handle: string | null }) {
       aria-hidden
       data-project-group-handle={props.handle === null ? undefined : ""}
       className={cn(
-        "absolute inset-x-0 top-0 z-10 h-2",
+        "absolute inset-x-0 top-0 z-20 h-2",
         props.handle === null
           ? "pointer-events-none"
           : "group/edge cursor-grab active:cursor-grabbing",
