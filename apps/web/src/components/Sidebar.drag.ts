@@ -3,6 +3,7 @@ import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
   resolveSidebarDropTarget,
   sidebarListItemId,
+  type SidebarActiveClusters,
   sidebarMarkerId,
   type SidebarListItem,
   type SidebarListMarker,
@@ -107,6 +108,7 @@ export function createSidebarSortingStrategy(input: {
   snoozedThreadCount?: number;
   cardHeight?: number;
   slimHeight?: number;
+  activeClusters?: SidebarActiveClusters | null;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
@@ -118,7 +120,12 @@ export function createSidebarSortingStrategy(input: {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
     if (active?.kind !== "thread" || !over || !rects[0]) return [];
-    const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
+    const target = resolveSidebarDropTarget(
+      items,
+      active.key,
+      sidebarListItemId(over),
+      input.activeClusters,
+    );
     if (!target) return [];
     const groups: Record<SidebarSection, ThreadItem[]> = {
       pinned: [],
@@ -155,6 +162,14 @@ export function createSidebarSortingStrategy(input: {
           ? input.settledOrder
           : target.activeOrder;
     const ranks = new Map(order.map((key, index) => [key, index]));
+    // A drop into a project group can carry the moved thread's whole group along.
+    if (target.section === "active" && input.activeClusters != null) {
+      group.sort(
+        (left, right) =>
+          (ranks.get(left.key) ?? Number.POSITIVE_INFINITY) -
+          (ranks.get(right.key) ?? Number.POSITIVE_INFINITY),
+      );
+    }
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     const index = group.findIndex(
       (item) => (ranks.get(item.key) ?? Number.POSITIVE_INFINITY) > rank,

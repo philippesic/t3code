@@ -50,6 +50,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
+  clusterThreadsByProject,
+  type ProjectClustering,
+} from "@t3tools/client-runtime/state/thread-project-clusters";
+import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
   nextShownOrder,
@@ -219,7 +223,9 @@ import {
   reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
+  resolveProjectGroupStartKeys,
   resolveSidebarDropTarget,
+  type SidebarActiveClusters,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
   shouldCreateNewThreadInCurrentProject,
@@ -398,11 +404,16 @@ interface SidebarThreadPartitionInput {
   readonly workingShelfEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
+  readonly projectClustering: SidebarProjectClustering | null;
   // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
 }
+
+type SidebarProjectClustering = ProjectClustering<
+  Pick<EnvironmentThreadShell, "environmentId" | "projectId">
+>;
 
 function scrollSidebarToTop(content: HTMLElement | null) {
   content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
@@ -413,17 +424,34 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
 }
 
 const NO_DRAGGED_ORDER: readonly string[] = [];
+const NO_PROJECT_GROUP_STARTS: ReadonlySet<string> = new Set();
 function resolveDraggedSettledOrder(
   drag: { readonly activeKey: string; readonly occurredAt: string },
   threadByKey: ReadonlyMap<string, EnvironmentThreadShell>,
   settledThreads: readonly EnvironmentThreadShell[],
+  clustering: {
+    readonly projectClustering: SidebarProjectClustering;
+    readonly pageSize: number;
+  } | null,
 ) {
   const thread = threadByKey.get(drag.activeKey);
   if (thread === undefined) return NO_DRAGGED_ORDER;
-  return sortSettledThreads([
+  const sorted = sortSettledThreads([
     ...settledThreads.filter((candidate) => threadShellKey(candidate) !== drag.activeKey),
     applySidebarThreadDrop(thread, "settled", drag.occurredAt),
-  ]).map(threadShellKey);
+  ]);
+  // The shelf groups only its listed page, so the projection does too.
+  const ordered =
+    clustering === null
+      ? sorted
+      : [
+          ...clusterThreadsByProject(
+            sorted.slice(0, clustering.pageSize),
+            clustering.projectClustering,
+          ),
+          ...sorted.slice(clustering.pageSize),
+        ];
+  return ordered.map(threadShellKey);
 }
 
 function routeThreadOnly(
@@ -450,6 +478,7 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly projectClustering: SidebarProjectClustering | null;
 }) {
   const {
     projectScopeKey,
@@ -463,6 +492,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    projectClustering,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -515,6 +545,7 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
+    projectClustering,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
@@ -541,6 +572,7 @@ function useSidebarThreads(input: {
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
     unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    settledProjectClustering: projectClustering ?? undefined,
   });
   useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
   const {
@@ -669,6 +701,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend,
+    projectClustering,
   } = input;
   const preciseNow = new Date().toISOString();
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
@@ -682,6 +715,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     settlementEnvironmentIds: serverConfigs,
     workingShelfEnabled,
     sortActiveBySend,
+    projectClustering: projectClustering ?? undefined,
     isWorking: inboxObservation.isWorking,
     inboxReturnAt: inboxObservation.returnedAt,
     overrideThread:
@@ -840,6 +874,25 @@ function useSidebarLookups() {
   const projectGroupByScopeKey = new Map(
     projectGroups.map((project) => [project.projectKey, project] as const),
   );
+  const projectClusterKeyByKey = new Map(
+    projectGroups.flatMap((group) =>
+      group.memberProjectRefs.map(
+        (project) => [`${project.environmentId}:${project.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
+  const projectListRankByClusterKey = new Map(
+    projectGroups.map((group, index) => [group.projectKey, index] as const),
+  );
+  const projectNameRankByClusterKey = new Map(
+    projectGroups
+      .toSorted(
+        (left, right) =>
+          left.displayName.localeCompare(right.displayName, undefined, { sensitivity: "base" }) ||
+          left.projectKey.localeCompare(right.projectKey),
+      )
+      .map((group, index) => [group.projectKey, index] as const),
+  );
   // Built from projects alone, not the sidebar's groups, which are rebuilt on every thread update
   // and would hand every row new arrays.
   const projectIconFallbacksByKey = new Map(
@@ -877,6 +930,33 @@ function useSidebarLookups() {
     projectGroupByScopeKey,
     projectIconFallbacksByKey,
     projectScopeItems,
+    projectClusterKeyByKey,
+    projectListRankByClusterKey,
+    projectNameRankByClusterKey,
+  };
+}
+
+function useSidebarProjectClustering(input: {
+  readonly enabled: boolean;
+  readonly projectClusterKeyByKey: ReadonlyMap<string, string>;
+  readonly projectListRankByClusterKey: ReadonlyMap<string, number>;
+  readonly projectNameRankByClusterKey: ReadonlyMap<string, number>;
+}): SidebarProjectClustering | null {
+  const mode = useClientSettings((settings) => settings.sidebarProjectClustering);
+  if (!input.enabled || mode === "off") return null;
+  const { projectClusterKeyByKey, projectListRankByClusterKey, projectNameRankByClusterKey } =
+    input;
+  const projectKeyOf = (thread: Pick<EnvironmentThreadShell, "environmentId" | "projectId">) => {
+    const key = `${thread.environmentId}:${thread.projectId}`;
+    return projectClusterKeyByKey.get(key) ?? key;
+  };
+  const ranks = mode === "alphabetical" ? projectNameRankByClusterKey : projectListRankByClusterKey;
+  return {
+    projectKeyOf,
+    order:
+      mode === "activity"
+        ? { kind: "activity" }
+        : { kind: "ranked", rankOf: (projectKey) => ranks.get(projectKey) },
   };
 }
 
@@ -951,6 +1031,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroupByScopeKey,
     projectIconFallbacksByKey,
     projectScopeItems: lookupProjectScopeItems,
+    projectClusterKeyByKey,
+    projectListRankByClusterKey,
+    projectNameRankByClusterKey,
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
@@ -1021,6 +1104,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  // Boring folders already group by project.
+  const projectClustering = useSidebarProjectClustering({
+    enabled: !boringSidebarEnabled,
+    projectClusterKeyByKey,
+    projectListRankByClusterKey,
+    projectNameRankByClusterKey,
+  });
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -1415,6 +1505,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    projectClustering,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -2230,9 +2321,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
+  const projectClusterDividers = useClientSettings(
+    (settings) => settings.sidebarProjectClusterDividers,
+  );
+  // Rows hold still under a drag, so a divider would mark the old grouping.
+  const projectGroupStartKeys =
+    projectClustering === null || !projectClusterDividers || dragState !== null
+      ? NO_PROJECT_GROUP_STARTS
+      : resolveProjectGroupStartKeys(sidebarListItems, (threadKey) => {
+          const thread = threadByKey.get(threadKey);
+          return thread === undefined ? threadKey : projectClustering.projectKeyOf(thread);
+        });
+  const activeClusters: SidebarActiveClusters | null =
+    projectClustering === null
+      ? null
+      : {
+          projectKeyOf: (threadKey) => {
+            const thread = threadByKey.get(threadKey);
+            return thread === undefined ? threadKey : projectClustering.projectKeyOf(thread);
+          },
+          order: projectClustering.order,
+        };
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
-      ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
+      ? resolveSidebarDropTarget(
+          sidebarListItems,
+          String(event.active.id),
+          String(event.over.id),
+          activeClusters,
+        )
       : null;
     setDragState((current) =>
       current === null ||
@@ -2247,7 +2364,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const draggedSettledOrder =
     dragState === null
       ? NO_DRAGGED_ORDER
-      : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
+      : resolveDraggedSettledOrder(
+          dragState,
+          threadByKey,
+          settledThreads,
+          projectClustering === null ? null : { projectClustering, pageSize: settledVisibleCount },
+        );
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
     enabled: !isContextDrag,
@@ -2256,6 +2378,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledVisibleCount,
     routeThreadKey: routeRowThreadKey,
     snoozedThreadCount: snoozedThreads.length,
+    activeClusters,
   });
   const operableEnvironments = useEnvironmentsWithScope(
     connectedEnvironmentIds.map((environmentId) => ({ environmentId })),
@@ -2277,7 +2400,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (source === undefined) return createSidebarCollisionDetection(() => false);
     return createSidebarCollisionDetection(
       (id) => {
-        const target = resolveSidebarDropTarget(sidebarListItems, draggedThreadKey, id);
+        const target = resolveSidebarDropTarget(
+          sidebarListItems,
+          draggedThreadKey,
+          id,
+          activeClusters,
+        );
         if (target === null) return false;
         return (
           planSidebarThreadDrop({
@@ -2292,6 +2420,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             reorderableKeys,
             activeOrder: activeKeys,
             activeKeysById,
+            activeClusters,
           }).kind !== "none"
         );
       },
@@ -2310,7 +2439,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target =
       overId === undefined
         ? null
-        : resolveSidebarDropTarget(sidebarListItems, activeKey, String(overId));
+        : resolveSidebarDropTarget(sidebarListItems, activeKey, String(overId), activeClusters);
     const activeThread = threadByKey.get(activeKey);
     if (activeSection === undefined || target === null || activeThread === undefined) return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -2326,6 +2455,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       reorderableKeys,
       activeOrder: activeKeys,
       activeKeysById,
+      activeClusters,
     });
     if (plan.kind === "none") return;
     if (plan.kind === "settle" && settlingThreadKeysRef.current.has(activeKey)) return;
@@ -3742,6 +3872,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           layout={rowLayout}
+                          projectGroupStart={projectGroupStartKeys.has(threadKey)}
                           navigationParent={
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"

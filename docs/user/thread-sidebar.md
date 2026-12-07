@@ -45,6 +45,16 @@ Enabled by default (**Settings → General → Working section**, per device). U
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
+### Keep projects together
+
+To keep threads from the same project next to each other without project folders, choose an option in **Settings → General → Keep projects together** on web and desktop (per device). Pinned threads keep the order you give them. In **Active**, **Working**, **Snoozed**, and the listed part of **Settled**, each project's threads sit together:
+
+- **Follow thread order**: a project's group sits where its top thread would be, so the project you last worked in rises with it. Drag a thread within its group to reorder it, or past another project to move its whole group.
+- **Project order**: groups follow **Settings → General → Project order**, which by default puts the project you last messaged first, in every section.
+- **A to Z**: groups are listed by project name.
+
+**Project dividers** draws a line between groups. The boring sidebar's folders replace this option while they are on.
+
 ### Group threads by project (beta)
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).

@@ -611,6 +611,10 @@ export function SortableThreadRow(
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
+// Drawn inside the row: content-visibility clips anything outside it, and a margin would
+// shift the rows dnd-kit measures.
+const PROJECT_GROUP_DIVIDER_CLASS_NAME =
+  "relative before:pointer-events-none before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-border before:content-['']";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (
     <>
@@ -667,6 +671,8 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   layout: SidebarRowLayout;
+  /** First row of a project's group in a list grouped by project, after another project's rows. */
+  projectGroupStart?: boolean | undefined;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -1746,6 +1752,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
+          props.projectGroupStart && PROJECT_GROUP_DIVIDER_CLASS_NAME,
           sortable?.isDragging && "relative z-20",
         )}
       >
@@ -1993,6 +2000,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        props.projectGroupStart && PROJECT_GROUP_DIVIDER_CLASS_NAME,
         sortable?.isDragging && "relative z-20",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}

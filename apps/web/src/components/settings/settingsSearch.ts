@@ -547,6 +547,20 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "project-clustering",
+    title: msg("Keep projects together"),
+    to: "/settings/general",
+    searchTerms: [msg("group sort cluster threads by project sidebar sections mixed")],
+  },
+  {
+    id: "project-cluster-dividers",
+    title: msg("Project dividers"),
+    to: "/settings/general",
+    searchTerms: [msg("line separator between project groups sidebar")],
+    // Shown only while projects are kept together, so search lands on the parent.
+    targetId: "project-clustering",
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

@@ -17,6 +17,7 @@ import {
 } from "./threadSearch.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
+import { clusterThreadsByProject, type ProjectClustering } from "./threadProjectClusters.ts";
 import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
@@ -192,6 +193,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly isWorking?: ((thread: T) => boolean) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
+  /** Keeps each project's Active, Working and Snoozed threads together. Pinned keeps its arranged order. */
+  readonly projectClustering?: ProjectClustering<T> | undefined;
   readonly overrideThread?:
     | ((
         thread: T,
@@ -260,17 +263,21 @@ export function partitionThreadList<T extends PartitionableThread>(
     pushToSection(section, thread, pinned, active, working, snoozed, settled);
   }
 
+  const clustering = input.projectClustering;
+  const cluster = (threads: T[]) =>
+    clustering === undefined ? threads : clusterThreadsByProject(threads, clustering);
   const pinnedThreads = sortPinnedThreadsByOrderKey(pinned);
-  const activeThreads = input.sortActiveBySend
-    ? sortWorkingThreadsBySend(active)
-    : workingShelfEnabled
-      ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
-      : sortActiveThreadsByOrderKey(active);
-  const workingThreads = sortWorkingThreadsBySend(working);
-  const snoozedThreads = sortSnoozedThreads(snoozed);
+  const activeThreads = cluster(
+    input.sortActiveBySend
+      ? sortWorkingThreadsBySend(active)
+      : workingShelfEnabled
+        ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
+        : sortActiveThreadsByOrderKey(active),
+  );
+  const workingThreads = cluster(sortWorkingThreadsBySend(working));
+  const snoozedThreads = cluster(sortSnoozedThreads(snoozed));
   const settledThreads = (input.sortSettled ?? sortSettledThreads)(settled);
-  const nextSnoozeWakeAt =
-    snoozedThreads.find((thread) => thread.snoozedUntil != null)?.snoozedUntil ?? null;
+  const nextSnoozeWakeAt = earliestSnoozeWake(snoozedThreads);
 
   return {
     visibleThreads,
@@ -288,6 +295,22 @@ export function partitionThreadList<T extends PartitionableThread>(
     ],
     nextSnoozeWakeAt,
   };
+}
+
+function earliestSnoozeWake(
+  threads: ReadonlyArray<{ readonly snoozedUntil?: string | null | undefined }>,
+): string | null {
+  let earliest: string | null = null;
+  let earliestMs = Number.POSITIVE_INFINITY;
+  for (const thread of threads) {
+    if (thread.snoozedUntil == null) continue;
+    const ms = firstValidTimestampMs(thread.snoozedUntil);
+    if (earliest === null || ms < earliestMs) {
+      earliest = thread.snoozedUntil;
+      earliestMs = ms;
+    }
+  }
+  return earliest;
 }
 
 function pushToSection<T>(
@@ -343,6 +366,8 @@ export interface DeriveThreadListShelvesInput<
   readonly settledLimit: number;
   readonly isListedSettled?: ((thread: T) => boolean) | undefined;
   readonly unloadedSettledCount?: number | undefined;
+  /** Groups the listed page of settled threads by project. Pages keep their recency cut. */
+  readonly settledProjectClustering?: ProjectClustering<T> | undefined;
 }
 
 export interface DerivedThreadListShelves<T> {
@@ -383,8 +408,12 @@ export function deriveThreadListShelves<
             input.parkedRouteThreadKey,
         );
   const pagedSettled = routeSettled === undefined ? limited : [...limited, routeSettled];
-  const visibleSettledThreads =
+  const pagedVisibleSettled =
     pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled;
+  const visibleSettledThreads =
+    input.settledProjectClustering === undefined
+      ? pagedVisibleSettled
+      : clusterThreadsByProject(pagedVisibleSettled, input.settledProjectClustering);
   const renderedSettledThreads = input.settledShelfExpanded
     ? visibleSettledThreads
     : routeThreadOnly(visibleSettledThreads, input.parkedRouteThreadKey);
