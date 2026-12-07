@@ -308,6 +308,35 @@ describe("sidebar drag projection", () => {
     },
   );
 
+  it("carries a dragged project group as one block", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("a1", "active"),
+      thread("a2", "active"),
+      thread("b1", "active"),
+      settledHeader,
+      thread("s1", "settled"),
+    ];
+    const result = preview(
+      {
+        items,
+        settledOrder: ["s1"],
+        settledExpanded: true,
+        activeClusters: {
+          projectKeyOf: (key) => key[0]!,
+          order: { kind: "activity" },
+          moveGroup: true,
+        },
+      },
+      "a1",
+      "b1",
+    );
+    expect(result.get("a2")?.scaleY).toBe(0);
+    expect(result.get("b1")?.y).toBe(-166);
+    expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(0);
+  });
+
   it("updates the projection when the target or measured geometry changes", () => {
     const strategy = createSidebarSortingStrategy({
       items: pinned,

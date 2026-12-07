@@ -2354,6 +2354,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           order: projectClustering.order,
           moveGroup: dragState?.groupDrag === true,
         };
+  const dragGroupFollowers: EnvironmentThreadShell[] = [];
+  if (dragState?.groupDrag === true) {
+    const project = projectKeyOfThreadKey(dragState.activeKey);
+    for (const item of sidebarListItems) {
+      if (item.kind !== "thread" || item.section !== "active" || item.key === dragState.activeKey)
+        continue;
+      const thread = threadByKey.get(item.key);
+      if (thread !== undefined && projectKeyOfThreadKey(item.key) === project)
+        dragGroupFollowers.push(thread);
+    }
+  }
   // Only Follow thread order lets groups move; ranked groups stay where their rank puts them.
   const projectGroupHandleKeys =
     projectClustering?.order.kind === "activity"
@@ -3865,6 +3876,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      groupDrag?: { readonly lifted?: true; readonly carriedRows?: ReactNode },
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3883,6 +3895,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           key={threadKey}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
+                          lifted={groupDrag?.lifted === true}
+                          dragGroupRows={groupDrag?.carriedRows}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
@@ -4002,7 +4016,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                        items.push(
+                          renderThreadRow(
+                            threadByKey.get(item.key)!,
+                            item.section,
+                            undefined,
+                            item.key === dragState?.activeKey && dragGroupFollowers.length > 0
+                              ? {
+                                  carriedRows: dragGroupFollowers.map((follower) =>
+                                    renderThreadRow(follower, "active", undefined, {
+                                      lifted: true,
+                                    }),
+                                  ),
+                                }
+                              : undefined,
+                          ),
+                        );
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
