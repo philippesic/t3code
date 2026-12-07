@@ -36,6 +36,7 @@ import {
   type ThreadListV2ProjectFolders,
   type ThreadListV2Variant,
 } from "@t3tools/client-runtime/state/thread-list";
+import type { ProjectClustering } from "@t3tools/client-runtime/state/thread-project-clusters";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -704,6 +705,7 @@ export function buildThreadListV2Items(input: {
   readonly workingShelfEnabled?: boolean;
   readonly workingShelfExpanded?: boolean;
   readonly projectFolders?: ThreadListV2ProjectFolders | null;
+  readonly projectClustering?: ProjectClustering<EnvironmentThreadShell> | null;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly snoozedShelfExpanded?: boolean;
@@ -731,6 +733,7 @@ export function buildThreadListV2Items(input: {
     ? new Set(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
     : null;
   const projectFolders = input.projectFolders ?? null;
+  const projectClustering = projectFolders === null ? (input.projectClustering ?? null) : null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
   const partition = partitionThreadList({
     threads: input.threads,
@@ -743,6 +746,7 @@ export function buildThreadListV2Items(input: {
     queuedThreadKeys: input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined,
     workingShelfEnabled,
     sortActiveBySend: projectFolders !== null,
+    projectClustering: projectClustering ?? undefined,
     isWorking: input.isWorking,
     inboxReturnAt: input.inboxReturnAt,
     sortSettled: sortSettledThreadsReusingLast,
@@ -821,6 +825,7 @@ export function buildThreadListV2Items(input: {
     settledLimit: input.settledLimit ?? Number.POSITIVE_INFINITY,
     isListedSettled: input.isListedSettled,
     unloadedSettledCount: input.unloadedSettledCount,
+    settledProjectClustering: projectClustering ?? undefined,
   });
 
   const items: ThreadListV2Item[] = [];

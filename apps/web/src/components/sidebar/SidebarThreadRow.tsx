@@ -52,6 +52,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  GripHorizontalIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -538,6 +539,15 @@ type SortableThreadRowBag = Pick<
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
 
+// Draws a row like the one under the pointer, for the rows a group drag carries with it.
+const LIFTED_SIDEBAR_ROW: SortableThreadRowBag = {
+  listeners: undefined,
+  setNodeRef: () => {},
+  transform: null,
+  transition: undefined,
+  isDragging: true,
+};
+
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
@@ -566,14 +576,39 @@ const SIDEBAR_SORTABLE_DRAG_ENABLED = { draggable: false } as const;
 // Takes the row's props rather than a render function: a closure from the
 // sidebar body is new on every sidebar render, which rebuilt the bag and
 // re-rendered every memoized row with it.
-export function SortableThreadRow(
-  props: Omit<SidebarThreadRowProps, "sortable"> & {
-    sortableId: string;
-    sortableDisabled: boolean;
-    contextDrag: boolean;
-  },
-) {
-  const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
+type SortableThreadRowProps = Omit<SidebarThreadRowProps, "sortable"> & {
+  sortableId: string;
+  sortableDisabled: boolean;
+  contextDrag: boolean;
+  /** A copy carried under a dragged group's row; it takes no part in sorting. */
+  lifted?: boolean;
+};
+
+export function SortableThreadRow(props: SortableThreadRowProps) {
+  if (props.lifted) {
+    const {
+      sortableId: _id,
+      sortableDisabled: _disabled,
+      contextDrag: _context,
+      lifted: _lifted,
+      ...rowProps
+    } = props;
+    return (
+      <SidebarThreadRow
+        {...rowProps}
+        preview
+        projectGroupStart={false}
+        projectGroupHandle={null}
+        revealRef={undefined}
+        sortable={LIFTED_SIDEBAR_ROW}
+      />
+    );
+  }
+  return <SortableRow {...props} />;
+}
+
+function SortableRow(props: SortableThreadRowProps) {
+  const { sortableId, sortableDisabled, contextDrag, lifted: _lifted, ...rowProps } = props;
   const canOperateThread = useEnvironmentScope(
     rowProps.thread.environmentId,
     AuthOrchestrationOperateScope,
@@ -611,6 +646,39 @@ export function SortableThreadRow(
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
+// Drawn inside the row: content-visibility clips anything outside it, and a margin would
+// shift the rows dnd-kit measures. The handle's pointer events reach the row's drag
+// listeners, and the sidebar tells a group drag apart by the handle's data attribute.
+function ProjectGroupEdge(props: { divider: boolean; handle: string | null }) {
+  const gt = useGT();
+  if (!props.divider && props.handle === null) return null;
+  return (
+    <div
+      aria-hidden
+      data-project-group-handle={props.handle === null ? undefined : ""}
+      className={cn(
+        "absolute inset-x-0 top-0 z-20 h-2",
+        props.handle === null
+          ? "pointer-events-none"
+          : "group/edge cursor-grab active:cursor-grabbing",
+      )}
+    >
+      <div
+        className={cn(
+          "absolute inset-x-2.5 top-0 h-px",
+          props.divider ? "bg-border" : "bg-transparent",
+          props.handle !== null && "group-hover/edge:h-0.5 group-hover/edge:bg-primary/60",
+        )}
+      />
+      {props.handle === null ? null : (
+        <span className="pointer-events-none absolute end-2.5 top-0.5 hidden items-center gap-1 rounded-sm bg-primary px-1.5 text-2xs font-medium leading-4 text-primary-foreground group-hover/edge:inline-flex">
+          <GripHorizontalIcon aria-hidden className="size-3" />
+          {gt`Move ${props.handle}`}
+        </span>
+      )}
+    </div>
+  );
+}
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (
     <>
@@ -667,6 +735,12 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   layout: SidebarRowLayout;
+  /** First row of a project's group in a list grouped by project, after another project's rows. */
+  projectGroupStart?: boolean | undefined;
+  /** Project name when this row's top edge is the handle that drags its whole group. */
+  projectGroupHandle?: string | null | undefined;
+  /** The rest of the project's group, drawn under this row while it drags the group. */
+  dragGroupRows?: ReactNode;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -1746,9 +1820,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
+          (props.projectGroupStart || props.projectGroupHandle != null) && "relative",
           sortable?.isDragging && "relative z-20",
         )}
       >
+        <ProjectGroupEdge
+          divider={props.projectGroupStart === true}
+          handle={props.projectGroupHandle ?? null}
+        />
         <ThreadHoverCardTrigger
           card={detailsTooltip}
           disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -1984,19 +2063,36 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
   }
 
+  const lifted = sortable === LIFTED_SIDEBAR_ROW;
   return (
     <li
-      data-thread-item={threadKey}
+      data-thread-item={lifted ? undefined : threadKey}
+      data-lifted-thread={lifted ? threadKey : undefined}
       {...sortableRootProps}
       {...(fileDropHandlers ?? {})}
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto]",
+        "list-none py-0.5",
+        // Paint containment would clip the carried group rows below the box.
+        sortable?.isDragging ? "[content-visibility:visible]" : "[content-visibility:auto]",
+        (props.projectGroupStart || props.projectGroupHandle != null) && "relative",
         sortable?.isDragging && "relative z-20",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
+      {sortable?.isDragging && props.dragGroupRows ? (
+        <ul
+          role="presentation"
+          className="pointer-events-none absolute inset-x-0 top-full flex flex-col gap-px pt-px"
+        >
+          {props.dragGroupRows}
+        </ul>
+      ) : null}
+      <ProjectGroupEdge
+        divider={props.projectGroupStart === true}
+        handle={props.projectGroupHandle ?? null}
+      />
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}

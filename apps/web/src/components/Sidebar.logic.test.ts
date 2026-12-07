@@ -21,6 +21,7 @@ import {
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
   resolveSidebarDropTarget,
+  resolveProjectGroupStartKeys,
   planSidebarThreadDrop,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
@@ -38,6 +39,10 @@ import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  clusterThreadsByProject,
+  type ProjectClusterOrder,
+} from "@t3tools/client-runtime/state/thread-project-clusters";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
@@ -832,5 +837,135 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("keeping projects together", () => {
+  // Keys name their project by their first letter: "a1" belongs to project "a".
+  const projectKeyOf = (key: string) => key[0]!;
+  const activity: ProjectClusterOrder = { kind: "activity" };
+  const byName: ProjectClusterOrder = {
+    kind: "ranked",
+    rankOf: (project) => project.charCodeAt(0),
+  };
+  const marker = (name: SidebarListMarker): SidebarListItem => ({ kind: "marker", marker: name });
+  const listOf = (active: readonly string[], settled: readonly string[] = []) => [
+    marker("pinned-header"),
+    marker("pinned-divider"),
+    marker("active-placeholder"),
+    ...active.map((key): SidebarListItem => ({ kind: "thread", key, section: "active" })),
+    marker("settled-header"),
+    marker("settled-placeholder"),
+    ...settled.map((key): SidebarListItem => ({ kind: "thread", key, section: "settled" })),
+  ];
+
+  // Stores keys, shows the clustered list, drags `moved` onto `over`, saves the
+  // plan's keys, and returns what the list shows afterwards.
+  const dragAndSave = (input: {
+    keys: Record<string, string>;
+    settled?: readonly string[];
+    moved: string;
+    over: string;
+    order: ProjectClusterOrder;
+    moveGroup?: boolean;
+  }) => {
+    const sortByKey = (keys: Record<string, string>) =>
+      Object.keys(keys).toSorted((left, right) => (keys[left]! < keys[right]! ? -1 : 1));
+    const clusters = { projectKeyOf, order: input.order, moveGroup: input.moveGroup };
+    const shown = clusterThreadsByProject(sortByKey(input.keys), clusters);
+    const keysById = new Map(Object.entries(input.keys));
+    const settled = input.settled ?? [];
+    const items = listOf(shown, settled);
+    const target = resolveSidebarDropTarget(items, input.moved, input.over, clusters);
+    if (target === null) return { plan: null, shown, after: shown };
+    const plan = planSidebarThreadDrop({
+      activeKey: input.moved,
+      activeSection: settled.includes(input.moved) ? "settled" : "active",
+      target,
+      pinnedOrder: [],
+      pinnedKeysById: new Map(),
+      reorderableKeys: new Set([...Object.keys(input.keys), ...settled]),
+      activeOrder: shown,
+      activeKeysById: keysById,
+      activeClusters: clusters,
+    });
+    const saved = { ...input.keys };
+    if (plan.kind === "move-active") {
+      for (const { id, orderKey } of plan.assignments) saved[id] = orderKey;
+    }
+    return { plan, shown, after: clusterThreadsByProject(sortByKey(saved), clusters) };
+  };
+
+  it("moves a whole project group dragged by its handle past another project", () => {
+    const result = dragAndSave({
+      keys: { a1: "c", b1: "g", a2: "k", b2: "p", c1: "t" },
+      moved: "a1",
+      over: "b2",
+      order: activity,
+      moveGroup: true,
+    });
+    expect(result.shown).toEqual(["a1", "a2", "b1", "b2", "c1"]);
+    expect(result.after).toEqual(["b1", "b2", "a1", "a2", "c1"]);
+    expect(result.plan?.kind === "move-active" && result.plan.order).toEqual(result.after);
+  });
+
+  it("keeps a dragged thread in its own project's group", () => {
+    const result = dragAndSave({
+      keys: { a1: "c", b1: "g", a2: "k", b2: "p", c1: "t" },
+      moved: "a1",
+      over: "b2",
+      order: activity,
+    });
+    expect(result.after).toEqual(["a2", "a1", "b1", "b2", "c1"]);
+  });
+
+  it("reorders within a project with a single write", () => {
+    const result = dragAndSave({
+      keys: { a1: "c", b1: "g", a2: "k", a3: "p" },
+      moved: "a3",
+      over: "a1",
+      order: activity,
+    });
+    expect(result.after).toEqual(["a3", "a1", "a2", "b1"]);
+    expect(result.plan?.kind === "move-active" && result.plan.assignments).toHaveLength(1);
+  });
+
+  it("keeps groups put when projects have a fixed order", () => {
+    const result = dragAndSave({
+      keys: { b1: "c", a1: "g", a2: "k", c1: "p" },
+      moved: "a2",
+      over: "c1",
+      order: byName,
+    });
+    expect(result.shown).toEqual(["a1", "a2", "b1", "c1"]);
+    expect(result.after).toEqual(["a1", "a2", "b1", "c1"]);
+    const reordered = dragAndSave({
+      keys: { b1: "c", a1: "g", a2: "k", c1: "p" },
+      moved: "a2",
+      over: "a1",
+      order: byName,
+    });
+    expect(reordered.after).toEqual(["a2", "a1", "b1", "c1"]);
+    expect(reordered.plan?.kind === "move-active" && reordered.plan.assignments).toEqual([
+      { id: "a2", orderKey: expect.any(String) },
+    ]);
+  });
+
+  it("brings a settled thread back next to its project's other threads", () => {
+    const result = dragAndSave({
+      keys: { a1: "c", b1: "g", b2: "k" },
+      settled: ["a9"],
+      moved: "a9",
+      over: "b2",
+      order: activity,
+    });
+    expect(result.plan?.kind).toBe("move-active");
+    const order = result.plan?.kind === "move-active" ? result.plan.order : [];
+    expect(order).toEqual(["a1", "a9", "b1", "b2"]);
+  });
+
+  it("marks where each project's rows begin within a section", () => {
+    const items = listOf(["a1", "a2", "b1", "c1"], ["c2", "a3"]);
+    expect([...resolveProjectGroupStartKeys(items, projectKeyOf)]).toEqual(["b1", "c1", "a3"]);
   });
 });

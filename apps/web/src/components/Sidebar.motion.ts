@@ -273,13 +273,23 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       suspend();
       const offset = Math.min(labelHeight, scroller?.scrollTop ?? 0);
       const origin = parent.getBoundingClientRect().top + offset;
+      // Rows a group drag carried start from their copy under the pointer, not their hidden slot.
+      const carriedTops = new Map(
+        Array.from(parent.querySelectorAll<HTMLElement>("[data-lifted-thread]")).map((node) => [
+          node.dataset.liftedThread,
+          node.getBoundingClientRect().top - origin,
+        ]),
+      );
       released = {
         tops: new Map(
           Array.from(parent.children)
             .filter(
               (node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node),
             )
-            .map((node) => [node, node.getBoundingClientRect().top - origin]),
+            .map((node) => [
+              node,
+              carriedTops.get(node.dataset.threadItem) ?? node.getBoundingClientRect().top - origin,
+            ]),
         ),
         scrollTop: (scroller?.scrollTop ?? 0) - offset,
       };

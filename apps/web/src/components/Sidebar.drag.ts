@@ -3,6 +3,7 @@ import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
   resolveSidebarDropTarget,
   sidebarListItemId,
+  type SidebarActiveClusters,
   sidebarMarkerId,
   type SidebarListItem,
   type SidebarListMarker,
@@ -107,6 +108,7 @@ export function createSidebarSortingStrategy(input: {
   snoozedThreadCount?: number;
   cardHeight?: number;
   slimHeight?: number;
+  activeClusters?: SidebarActiveClusters | null;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
@@ -118,7 +120,12 @@ export function createSidebarSortingStrategy(input: {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
     if (active?.kind !== "thread" || !over || !rects[0]) return [];
-    const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
+    const target = resolveSidebarDropTarget(
+      items,
+      active.key,
+      sidebarListItemId(over),
+      input.activeClusters,
+    );
     if (!target) return [];
     const groups: Record<SidebarSection, ThreadItem[]> = {
       pinned: [],
@@ -127,6 +134,21 @@ export function createSidebarSortingStrategy(input: {
       snoozed: [],
       settled: [],
     };
+    // A group picked up by its handle travels as one block under the dragged row.
+    const clusters = input.activeClusters;
+    const carried = new Set(
+      clusters?.moveGroup === true && active.section === "active"
+        ? items.flatMap((item) =>
+            item.kind === "thread" &&
+            item.section === "active" &&
+            item.key !== active.key &&
+            clusters.projectKeyOf(item.key) === clusters.projectKeyOf(active.key)
+              ? [item.key]
+              : [],
+          )
+        : [],
+    );
+    let carriedHeight = 0;
     let cardHeight = input.cardHeight;
     let slimHeight = input.slimHeight;
     let headerScale: number | undefined;
@@ -141,7 +163,8 @@ export function createSidebarSortingStrategy(input: {
       if (item.section === "pinned" || item.section === "active" || item.section === "working")
         cardHeight ??= rects[index]?.height;
       else slimHeight ??= rects[index]?.height;
-      if (item.key !== active.key) groups[item.section].push(item);
+      if (carried.has(item.key)) carriedHeight += (rects[index]?.height ?? 0) + 1;
+      else if (item.key !== active.key) groups[item.section].push(item);
     }
     const scale =
       slimHeight !== undefined ? slimHeight / 36 : (headerScale ?? (cardHeight ?? 82) / 82);
@@ -155,6 +178,14 @@ export function createSidebarSortingStrategy(input: {
           ? input.settledOrder
           : target.activeOrder;
     const ranks = new Map(order.map((key, index) => [key, index]));
+    // A drop into a project group can carry the moved thread's whole group along.
+    if (target.section === "active" && input.activeClusters != null) {
+      group.sort(
+        (left, right) =>
+          (ranks.get(left.key) ?? Number.POSITIVE_INFINITY) -
+          (ranks.get(right.key) ?? Number.POSITIVE_INFINITY),
+      );
+    }
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     const index = group.findIndex(
       (item) => (ranks.get(item.key) ?? Number.POSITIVE_INFINITY) > rank,
@@ -216,7 +247,8 @@ export function createSidebarSortingStrategy(input: {
         ? slimHeight
         : moved
           ? fallback
-          : (rect?.height ?? fallback);
+          : (rect?.height ?? fallback) +
+            (item.kind === "thread" && item.key === active.key ? carriedHeight : 0);
     });
     const firstShelf = items.findIndex(isShelfHeader);
     const shelfRect = rects[firstShelf];

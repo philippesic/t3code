@@ -25,6 +25,7 @@ import {
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   type ResponseStreamingMode,
   type QuitConfirmationMode,
+  SidebarProjectClustering,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
@@ -143,6 +144,10 @@ import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
+import {
+  SIDEBAR_PROJECT_CLUSTERING_DESCRIPTIONS,
+  SIDEBAR_PROJECT_CLUSTERING_LABELS,
+} from "../sidebar/projectClusteringOptions";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
@@ -160,6 +165,8 @@ const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string>
   manual: msg("Manual"),
 };
 const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
+
+const isSidebarProjectClustering = Schema.is(SidebarProjectClustering);
 
 const TIMESTAMP_FORMAT_LABELS = {
   locale: msg("System default"),
@@ -557,6 +564,13 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarProjectClustering !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectClustering
+      ? [gt`Keep projects together`]
+      : []),
+    ...(settings.sidebarProjectClusterDividers !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarProjectClusterDividers
+      ? [gt`Project dividers`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -754,6 +768,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarProjectClustering: DEFAULT_UNIFIED_SETTINGS.sidebarProjectClustering,
+      sidebarProjectClusterDividers: DEFAULT_UNIFIED_SETTINGS.sidebarProjectClusterDividers,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -1009,6 +1025,81 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...setting("project-clustering")}
+          description={m(
+            SIDEBAR_PROJECT_CLUSTERING_DESCRIPTIONS[settings.sidebarProjectClustering],
+          )}
+          resetAction={
+            settings.sidebarProjectClustering !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarProjectClustering ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset keep projects together to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProjectClustering: DEFAULT_UNIFIED_SETTINGS.sidebarProjectClustering,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.sidebarProjectClustering}
+              onValueChange={(value) => {
+                if (isSidebarProjectClustering(value)) {
+                  updateSettings({ sidebarProjectClustering: value });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-44"
+                aria-label={gt`Keep projects together`}
+              >
+                <SelectValue>
+                  {m(SIDEBAR_PROJECT_CLUSTERING_LABELS[settings.sidebarProjectClustering])}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {SidebarProjectClustering.literals.map((clustering) => (
+                  <SelectItem hideIndicator key={clustering} value={clustering}>
+                    {m(SIDEBAR_PROJECT_CLUSTERING_LABELS[clustering])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        {settings.sidebarProjectClustering === "off" ? null : (
+          <SettingsRow
+            {...setting("project-cluster-dividers")}
+            description={<T>Draw a line where one project's threads end and the next begin.</T>}
+            resetAction={
+              settings.sidebarProjectClusterDividers !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarProjectClusterDividers ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset project dividers to default`}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarProjectClusterDividers:
+                        DEFAULT_UNIFIED_SETTINGS.sidebarProjectClusterDividers,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                checked={settings.sidebarProjectClusterDividers}
+                onCheckedChange={(checked) =>
+                  updateSettings({ sidebarProjectClusterDividers: Boolean(checked) })
+                }
+                aria-label={gt`Project dividers`}
+              />
+            }
+          />
+        )}
       </SettingsSection>
 
       <SettingsSection id="confirmations" title={gt`Confirmations`}>

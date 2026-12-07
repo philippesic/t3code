@@ -17,6 +17,9 @@ export function useThreadListV2ShelfPreferences() {
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
+  // Boring folders already group by project.
+  const projectClustering =
+    loaded && !boringSidebarEnabled ? (preferencesResult.value.projectClustering ?? "off") : "off";
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders
     : null;
@@ -68,6 +71,7 @@ export function useThreadListV2ShelfPreferences() {
     workingShelfEnabled,
     workingShelfExpanded,
     boringSidebarEnabled,
+    projectClustering,
     collapsedProjectFolderKeys,
     toggleSettledShelf,
     toggleSnoozedShelf,

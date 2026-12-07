@@ -6,6 +6,11 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
+  planClusteredOrderKeys,
+  resolveClusteredDropOrder,
+  type ProjectClusterOrder,
+} from "@t3tools/client-runtime/state/thread-project-clusters";
+import {
   filterVisibleThreadListThreads,
   type ThreadListSection,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -248,10 +253,56 @@ type SidebarDropTarget = {
   readonly activeOrder: readonly string[];
 };
 
+/** The Active list keeps each project's threads together. */
+export interface SidebarActiveClusters {
+  readonly projectKeyOf: (threadKey: string) => string;
+  readonly order: ProjectClusterOrder;
+  /** The drag started on a group's handle, so the thread's whole group moves. */
+  readonly moveGroup?: boolean | undefined;
+}
+
+/** Rows that start a project's group after another project's rows in the same unpinned section. */
+export function resolveProjectGroupStartKeys(
+  items: readonly SidebarListItem[],
+  projectKeyOf: (threadKey: string) => string,
+): ReadonlySet<string> {
+  const starts = new Set<string>();
+  let previous: { readonly section: SidebarSection; readonly project: string } | null = null;
+  for (const item of items) {
+    if (item.kind === "marker" || item.section === "pinned") {
+      previous = null;
+      continue;
+    }
+    const project = projectKeyOf(item.key);
+    if (previous !== null && previous.section === item.section && previous.project !== project) {
+      starts.add(item.key);
+    }
+    previous = { section: item.section, project };
+  }
+  return starts;
+}
+
+/** First row of each project's group in Active, when Active holds more than one project. */
+export function resolveActiveProjectGroupLeaders(
+  items: readonly SidebarListItem[],
+  projectKeyOf: (threadKey: string) => string,
+): ReadonlySet<string> {
+  const leaders = new Set<string>();
+  let previous: string | null = null;
+  for (const item of items) {
+    if (item.kind !== "thread" || item.section !== "active") continue;
+    const project = projectKeyOf(item.key);
+    if (project !== previous) leaders.add(item.key);
+    previous = project;
+  }
+  return leaders.size > 1 ? leaders : new Set();
+}
+
 export function resolveSidebarDropTarget(
   items: readonly SidebarListItem[],
   activeKey: string,
   overId: string,
+  activeClusters?: SidebarActiveClusters | null,
 ): SidebarDropTarget | null {
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
@@ -275,7 +326,23 @@ export function resolveSidebarDropTarget(
     } else if (currentSection === "pinned") pinnedOrder.push(item.key);
     else activeOrder.push(item.key);
   }
-  return { section, pinnedOrder, activeOrder };
+  if (section !== "active" || activeClusters == null) {
+    return { section, pinnedOrder, activeOrder };
+  }
+  return {
+    section,
+    pinnedOrder,
+    activeOrder: resolveClusteredDropOrder({
+      order: activeOrder,
+      previousOrder: items.flatMap((item) =>
+        item.kind === "thread" && item.section === "active" ? [item.key] : [],
+      ),
+      movedKey: activeKey,
+      projectKeyOf: activeClusters.projectKeyOf,
+      clusterOrder: activeClusters.order,
+      moveGroup: activeClusters.moveGroup,
+    }),
+  };
 }
 
 type SidebarThreadDropPlan =
@@ -374,6 +441,7 @@ export function planSidebarThreadDrop(input: {
   readonly reorderableKeys: ReadonlySet<string>;
   readonly activeOrder: readonly string[];
   readonly activeKeysById: ReadonlyMap<string, string | null | undefined>;
+  readonly activeClusters?: SidebarActiveClusters | null;
 }): SidebarThreadDropPlan {
   const {
     activeKey,
@@ -386,6 +454,7 @@ export function planSidebarThreadDrop(input: {
     reorderableKeys: writable,
     activeOrder,
     activeKeysById,
+    activeClusters,
   } = input;
   if (activeSection === "working") return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
@@ -396,15 +465,29 @@ export function planSidebarThreadDrop(input: {
     keysById: ReadonlyMap<string, string | null | undefined>,
   ) => {
     if (!writable.has(activeKey)) return null;
-    const assignments = planPinnedReorder({
-      orderedIds: order.filter((key) => writable.has(key) || keysById.get(key) != null),
-      keysById,
-      movedId: activeKey,
-      writableIds: writable,
-      // Leave space above the first Active row for future returns.
-      topKey: target.section === "active" ? activeOrderKeyAt(Date.now()) : null,
-    });
-    if (assignments.some(({ id }) => !writable.has(id))) return null;
+    const orderedIds = order.filter((key) => writable.has(key) || keysById.get(key) != null);
+    // Leave space above the first Active row for future returns.
+    const topKey = target.section === "active" ? activeOrderKeyAt(Date.now()) : null;
+    const clusters = target.section === "active" ? activeClusters : null;
+    const assignments =
+      clusters == null
+        ? planPinnedReorder({
+            orderedIds,
+            keysById,
+            movedId: activeKey,
+            writableIds: writable,
+            topKey,
+          })
+        : planClusteredOrderKeys({
+            orderedIds,
+            keysById,
+            movedId: activeKey,
+            writableIds: writable,
+            topKey,
+            projectKeyOf: clusters.projectKeyOf,
+            clusterOrder: clusters.order,
+          });
+    if (assignments === null || assignments.some(({ id }) => !writable.has(id))) return null;
 
     // Keyless Active rows sort before keyed rows; keyless Pinned rows sort after them.
     // Materializing any row across a frozen keyless boundary cannot persist that position.

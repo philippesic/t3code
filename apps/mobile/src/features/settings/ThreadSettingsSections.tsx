@@ -1,6 +1,7 @@
 import { T, useGT, msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import {
+  type SidebarProjectClustering,
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
   isManagedSettingPath,
@@ -248,6 +249,69 @@ export function WorkingSectionSettings() {
           list when they need you. While this is on, active threads are ordered by time and cannot
           be moved.
         </T>
+      </Text>
+    </View>
+  );
+}
+
+const PROJECT_CLUSTERING_CHOICES: ReadonlyArray<{
+  readonly mode: SidebarProjectClustering;
+  readonly label: string;
+  readonly description: string;
+}> = [
+  { mode: "off", label: msg("Off"), description: msg("Threads from different projects mix.") },
+  {
+    mode: "activity",
+    label: msg("Follow thread order"),
+    description: msg("Each project's threads sit together where its top thread is."),
+  },
+  {
+    mode: "project-order",
+    label: msg("Project order"),
+    description: msg("Projects follow the project list order in every section."),
+  },
+  {
+    mode: "alphabetical",
+    label: msg("A to Z"),
+    description: msg("Projects are listed by name, so groups never move."),
+  },
+];
+
+export function ProjectClusteringSettings() {
+  const gt = useGT();
+  const m = useMessages();
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const ready = AsyncResult.isSuccess(preferences);
+  const selected = ready ? (preferences.value.projectClustering ?? "off") : "off";
+  const boring = ready && preferences.value.boringSidebarEnabled === true;
+
+  return (
+    <View className="gap-3">
+      <SettingsSection title={gt`Keep projects together`}>
+        {PROJECT_CLUSTERING_CHOICES.map((choice, index) => (
+          <SettingsChoiceRow
+            key={choice.mode}
+            label={m(choice.label)}
+            description={m(choice.description)}
+            selected={selected === choice.mode}
+            separated={index > 0}
+            disabled={!ready || boring}
+            onPress={() => {
+              void savePreferences({ projectClustering: choice.mode });
+            }}
+          />
+        ))}
+      </SettingsSection>
+      <Text className="px-2 text-sm text-foreground-muted">
+        {boring ? (
+          <T>The boring sidebar's project folders replace this while they are on.</T>
+        ) : (
+          <T>
+            Pinned threads keep their order. While projects are kept together, active threads cannot
+            be moved here; arrange them on web or desktop.
+          </T>
+        )}
       </Text>
     </View>
   );
